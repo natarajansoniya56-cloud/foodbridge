@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useState } from "react";
@@ -14,6 +13,8 @@ export default function SignupPage() {
   const [role, setRole] = useState("donor");
   const [donorType, setDonorType] = useState("restaurant");
   const [organizationName, setOrganizationName] = useState("");
+  const [address, setAddress] = useState("");
+
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [success, setSuccess] = useState("");
@@ -33,11 +34,17 @@ export default function SignupPage() {
       return;
     }
 
+    if (!address.trim()) {
+      setError("Please enter your full address.");
+      return;
+    }
+
     setLoading(true);
 
     try {
       const cleanName = name.trim();
       const cleanEmail = email.trim();
+      const cleanAddress = address.trim();
 
       const credential = await createUserWithEmailAndPassword(
         auth,
@@ -49,24 +56,30 @@ export default function SignupPage() {
         name: cleanName,
         email: cleanEmail,
         role,
+        address: cleanAddress,
+
         ...(role === "donor"
           ? {
               donorType,
               organizationName: organizationName.trim(),
             }
           : {}),
+
         createdAt: new Date().toISOString(),
       };
 
       await setDoc(doc(db, "users", credential.user.uid), userData);
 
       setSuccess("Account created successfully! You can now log in.");
+
       setName("");
       setEmail("");
       setPassword("");
       setRole("donor");
       setDonorType("restaurant");
       setOrganizationName("");
+      setAddress("");
+
     } catch (err: unknown) {
       const code =
         typeof err === "object" && err !== null && "code" in err
@@ -91,8 +104,11 @@ export default function SignupPage() {
   return (
     <main className="signup-page">
       <section className="signup-layout">
+
         <div className="signup-intro">
-          <span className="signup-eyebrow">💚 BECOME PART OF THE CHANGE</span>
+          <span className="signup-eyebrow">
+            💚 BECOME PART OF THE CHANGE
+          </span>
 
           <h1>
             Join FoodBridge.
@@ -112,7 +128,10 @@ export default function SignupPage() {
               <span>🍽️</span>
               <div>
                 <strong>For Food Donors</strong>
-                <p>Restaurants, marriage halls, hostels and more can donate surplus food.</p>
+                <p>
+                  Restaurants, marriage halls, hostels and more can donate
+                  surplus food.
+                </p>
               </div>
             </div>
 
@@ -139,6 +158,7 @@ export default function SignupPage() {
           </div>
 
           <form onSubmit={handleSignup} className="signup-form">
+
             <div className="signup-field">
               <label htmlFor="name">Full name</label>
               <input
@@ -199,7 +219,9 @@ export default function SignupPage() {
             {role === "donor" && (
               <>
                 <div className="signup-field">
-                  <label htmlFor="organizationName">Organisation name</label>
+                  <label htmlFor="organizationName">
+                    Organisation name
+                  </label>
                   <input
                     id="organizationName"
                     type="text"
@@ -224,13 +246,39 @@ export default function SignupPage() {
                     <option value="hostel">🏫 Hostel</option>
                     <option value="catering">🥘 Catering Service</option>
                     <option value="college">🎓 College / School</option>
-                    <option value="corporate_canteen">🏢 Corporate Canteen</option>
-                    <option value="event_organizer">🎉 Event Organiser</option>
+                    <option value="corporate_canteen">
+                      🏢 Corporate Canteen
+                    </option>
+                    <option value="event_organizer">
+                      🎉 Event Organiser
+                    </option>
                     <option value="other">📦 Other</option>
                   </select>
                 </div>
               </>
             )}
+
+            <div className="signup-field">
+              <label htmlFor="address">
+                {role === "donor"
+                  ? "Restaurant / Organisation Address"
+                  : "NGO Address"}
+              </label>
+
+              <textarea
+                id="address"
+                value={address}
+                onChange={(e) => setAddress(e.target.value)}
+                placeholder="Enter street, area, city, state and PIN code"
+                rows={3}
+                maxLength={500}
+                required
+              />
+              <span className="signup-field-hint">
+                Enter your complete address so nearby food donations can be
+                identified.
+              </span>
+            </div>
 
             {error && (
               <p className="signup-feedback signup-error" role="alert">
@@ -251,6 +299,7 @@ export default function SignupPage() {
             >
               {loading ? "Creating your account..." : "Create Account →"}
             </button>
+
           </form>
 
           <div className="signup-login">
@@ -262,6 +311,7 @@ export default function SignupPage() {
             ← Back to Home
           </Link>
         </div>
+
       </section>
     </main>
   );

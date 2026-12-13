@@ -2,8 +2,19 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { collection, onSnapshot, query, where } from "firebase/firestore";
-import { db } from "@/lib/firebase";
+
+import { onAuthStateChanged } from "firebase/auth";
+
+import {
+  collection,
+  onSnapshot,
+  query,
+  where,
+  doc,
+  getDoc,
+} from "firebase/firestore";
+
+import { auth, db } from "@/lib/firebase";
 
 type Food = {
   id: string;
@@ -11,39 +22,100 @@ type Food = {
   quantity: string;
   location: string;
   status: string;
+  ngoName?: string;
 };
 
 export default function RestaurantPage() {
+
   const [foods, setFoods] = useState<Food[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [restaurantName, setRestaurantName] = useState("");
 
   useEffect(() => {
-    const foodsQuery = query(
-      collection(db, "foods"),
-      where("status", "in", ["Available", "Requested"])
-    );
 
-    const unsubscribe = onSnapshot(
-      foodsQuery,
-      (snapshot) => {
-        const data = snapshot.docs.map((foodDoc) => ({
-          id: foodDoc.id,
-          ...(foodDoc.data() as Omit<Food, "id">),
-        }));
+    let unsubscribeFoods: (() => void) | undefined;
 
-        setFoods(data);
-        setLoading(false);
-        setError("");
-      },
-      (err) => {
-        console.error("Error loading restaurant donations:", err);
-        setError("Could not load donations. Please try again.");
-        setLoading(false);
+    const unsubscribeAuth = onAuthStateChanged(
+      auth,
+      async (user) => {
+
+        if (!user) {
+          setError("Please log in.");
+          setLoading(false);
+          return;
+        }
+
+        try {
+
+          const userDoc = await getDoc(
+            doc(db, "users", user.uid)
+          );
+
+          if (!userDoc.exists()) {
+            throw new Error("Restaurant profile not found.");
+          }
+
+          const userData = userDoc.data();
+
+          if (
+            userData.role !== "restaurant" &&
+            userData.role !== "donor"
+          ) {
+            throw new Error("Access denied.");
+          }
+
+          setRestaurantName(
+            userData.organizationName ||
+            userData.name ||
+            "Restaurant"
+          );
+
+          const foodsQuery = query(
+            collection(db, "foods"),
+            where("donorId", "==", user.uid)
+          );
+
+          unsubscribeFoods = onSnapshot(
+            foodsQuery,
+            (snapshot) => {
+
+              const data = snapshot.docs.map((foodDoc) => ({
+                id: foodDoc.id,
+                ...(foodDoc.data() as Omit<Food, "id">),
+              }));
+
+              setFoods(data);
+              setLoading(false);
+              setError("");
+            },
+            (err) => {
+              console.error(err);
+              setError("Could not load restaurant donations.");
+              setLoading(false);
+            }
+          );
+
+        } catch (err) {
+
+          console.error(err);
+
+          setError(
+            err instanceof Error
+              ? err.message
+              : "Something went wrong."
+          );
+
+          setLoading(false);
+        }
       }
     );
 
-    return () => unsubscribe();
+    return () => {
+      unsubscribeAuth();
+      unsubscribeFoods?.();
+    };
+
   }, []);
 
   const availableCount = foods.filter(
@@ -54,100 +126,145 @@ export default function RestaurantPage() {
     (food) => food.status === "Requested"
   ).length;
 
+  const collectedCount = foods.filter(
+    (food) => food.status === "Collected"
+  ).length;
+
   return (
+
     <main className="restaurant-page">
+
       <div className="restaurant-shell">
+
         <section className="restaurant-hero">
+
           <div>
+
             <span className="restaurant-eyebrow">
               🌿 YOUR IMPACT STARTS HERE
             </span>
+
             <h1>Restaurant Dashboard</h1>
+
             <p>
-              Turn your surplus food into meaningful meals.
-              Track your donations and see when NGOs request pickups.
+              Welcome, {restaurantName}! Track your food donations
+              and see which NGOs request pickups.
             </p>
 
-            <Link href="/donate" className="restaurant-primary-link">
-              <span>＋</span> Donate Surplus Food
+            <Link
+              href="/donate"
+              className="restaurant-primary-link"
+            >
+              ＋ Donate Surplus Food
             </Link>
+
           </div>
 
-          <div className="restaurant-hero-art" aria-hidden="true">
+          <div className="restaurant-hero-art">
             <span className="restaurant-plate">🍲</span>
             <span className="restaurant-leaf">🌿</span>
             <span className="restaurant-heart">💚</span>
           </div>
+
         </section>
 
         <section className="restaurant-stats">
+
           <article className="restaurant-stat-card">
             <div className="restaurant-stat-icon">🍱</div>
             <div>
-              <p>Total Active Donations</p>
+              <p>Total Donations</p>
               <strong>{loading ? "—" : foods.length}</strong>
             </div>
           </article>
 
           <article className="restaurant-stat-card">
-            <div className="restaurant-stat-icon available-icon">🌱</div>
+            <div className="restaurant-stat-icon">🌱</div>
             <div>
-              <p>Available for Pickup</p>
+              <p>Available</p>
               <strong>{loading ? "—" : availableCount}</strong>
             </div>
           </article>
 
           <article className="restaurant-stat-card">
-            <div className="restaurant-stat-icon requested-icon">🤝</div>
+            <div className="restaurant-stat-icon">🤝</div>
             <div>
-              <p>Pickup Requested</p>
+              <p>Requested</p>
               <strong>{loading ? "—" : requestedCount}</strong>
             </div>
           </article>
+
+          <article className="restaurant-stat-card">
+            <div className="restaurant-stat-icon">✓</div>
+            <div>
+              <p>Collected</p>
+              <strong>{loading ? "—" : collectedCount}</strong>
+            </div>
+          </article>
+
         </section>
 
         <section className="restaurant-donations">
+
           <div className="restaurant-section-heading">
+
             <div>
-              <span className="restaurant-section-label">YOUR CONTRIBUTION</span>
-              <h2>Donation Overview</h2>
-              <p>Keep track of your currently active food donations.</p>
+              <span className="restaurant-section-label">
+                YOUR CONTRIBUTION
+              </span>
+
+              <h2>My Donations</h2>
+
+              <p>
+                Monitor your food donation requests.
+              </p>
             </div>
 
-            <Link href="/donate" className="restaurant-secondary-link">
+            <Link
+              href="/donate"
+              className="restaurant-secondary-link"
+            >
               + Add Donation
             </Link>
+
           </div>
 
           {error && (
-            <div className="restaurant-message restaurant-error" role="alert">
+            <div className="restaurant-message restaurant-error">
               {error}
             </div>
           )}
 
           {loading ? (
+
             <div className="restaurant-message">
-              <span className="restaurant-loader">🌿</span>
-              <p>Loading your donations...</p>
+              Loading your donations...
             </div>
+
           ) : foods.length === 0 ? (
+
             <div className="restaurant-empty">
               <span>🍽️</span>
-              <h3>Your donation journey starts here!</h3>
-              <p>
-                You haven't made any active donations yet.
-                Share surplus food to help people in need.
-              </p>
-              <Link href="/donate" className="restaurant-primary-link">
-                Donate Your First Meal →
-              </Link>
+              <h3>No donations yet</h3>
+              <p>Start sharing your surplus food.</p>
             </div>
+
           ) : (
+
             <div className="restaurant-food-grid">
+
               {foods.map((food) => (
-                <article className="restaurant-food-card" key={food.id}>
+
+                <article
+                  className="restaurant-food-card"
+                  key={food.id}
+                >
+
                   <div className="restaurant-food-top">
-                    <span className="restaurant-food-emoji">🥗</span>
+                    <span className="restaurant-food-emoji">
+                      🥗
+                    </span>
+
                     <span
                       className={`restaurant-status ${
                         food.status === "Requested"
@@ -155,10 +272,7 @@ export default function RestaurantPage() {
                           : "status-available"
                       }`}
                     >
-                      <span className="restaurant-status-dot" />
-                      {food.status === "Requested"
-                        ? "Pickup Requested"
-                        : "Available"}
+                      {food.status}
                     </span>
                   </div>
 
@@ -180,24 +294,41 @@ export default function RestaurantPage() {
                     </div>
                   </div>
 
+                  {food.status === "Requested" && (
+                    <div className="restaurant-food-detail">
+                      <span>🤝</span>
+                      <div>
+                        <small>Requested by NGO</small>
+                        <p>{food.ngoName || "NGO"}</p>
+                      </div>
+                    </div>
+                  )}
+
+                  {food.status === "Collected" && (
+                    <p>✓ Donation collected successfully.</p>
+                  )}
+
+                  {food.status === "Cancelled" && (
+                    <p>Pickup request cancelled.</p>
+                  )}
+
                   <div className="restaurant-food-footer">
-                    <span>FoodBridge Donation</span>
-                    <span aria-label="Food donation">💚</span>
+                    <span>{restaurantName}</span>
+                    <span>💚</span>
                   </div>
+
                 </article>
+
               ))}
+
             </div>
+
           )}
+
         </section>
 
-        <section className="restaurant-bottom-tip">
-          <span>💡</span>
-          <p>
-            <strong>A little food can make a big difference.</strong>
-            {" "}Donate good surplus food and help reduce food waste in your community.
-          </p>
-        </section>
       </div>
+
     </main>
   );
 }
